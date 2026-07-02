@@ -1292,14 +1292,26 @@ async function request(path: string, options: RequestInit = {}): Promise<any> {
           const rawRetryJson = await handleResponse(retryRes);
           return sanitizeApiResponseImages(adaptResponse(requestPath, rawRetryJson));
         }
-      } catch {
-        // Refresh token failed, clear session
-        sessionHelper.clearToken();
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new Event("auth_session_expired"));
-        }
-        throw new Error("Session expired. Please log in again.");
+      } catch (refreshErr) {
+        console.warn("Refresh access token request failed:", refreshErr);
       }
+
+      // If refresh failed or was not ok, clear session and retry request as guest
+      sessionHelper.clearToken();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("auth_session_expired"));
+      }
+
+      // Delete the Authorization header and retry
+      headers.delete("Authorization");
+      console.log(`[API] Retrying request to ${requestPath} without Authorization header`);
+      const guestRes = await fetch(`${BASE_URL}${requestPath}`, {
+        credentials: "include",
+        ...options,
+        headers,
+      });
+      const rawGuestJson = await handleResponse(guestRes);
+      return sanitizeApiResponseImages(adaptResponse(requestPath, rawGuestJson));
     }
 
     if (typeof window !== "undefined") {
